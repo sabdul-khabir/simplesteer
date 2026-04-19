@@ -207,6 +207,7 @@ copy "$(TargetPath)" "$(ProjectDir)lib\$(Configuration)"
     <ClInclude Include="..\include\path\SegmentedPathAlikeUtilities.h" />
     <ClInclude Include="..\include\path\SegmentedPathway.h" />
     <ClInclude Include="..\include\utils\Color.h" />
+    <ClInclude Include="..\include\utils\FlowField.h" />
     <ClInclude Include="..\include\utils\lq.h" />
     <ClInclude Include="..\include\utils\Proximity.h" />
     <ClInclude Include="..\include\utils\SimpleAnnotate.h" />

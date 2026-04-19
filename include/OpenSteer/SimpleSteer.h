@@ -32,11 +32,16 @@
 #include "OpenSteer/Obstacle.h"
 #include "Utils/Utilities.h"
 #include "OpenSteer/SimpleBasis.h"
+#include "utils/FlowField.h"
 
 // STL vector containers
 #include <vector>
-namespace OpenSteer {
-	class SimpleAnnotate;//fwd declaration for annotation interface
+
+namespace OpenSteer 
+{
+	
+   class SimpleAnnotate;//fwd declaration for annotation interface
+
    // ----------------------------------------------------------------------------
    class SimpleSteer
    {
@@ -220,6 +225,8 @@ namespace OpenSteer {
 
          // default to non-gaudyPursuitAnnotation
          gaudyPursuitAnnotation = false;
+
+         timeSinceExploreTarget = 0.0f;
       }
 
       // -------------------------------------------------- steering behaviors
@@ -245,6 +252,9 @@ namespace OpenSteer {
          Pathway& path,
          SimpleAnnotate* annotate);
       Vec3 steerToStayOnPath(const float predictionTime, Pathway& path);
+
+      // Arrival behavior
+      Vec3 steerForArrival(const Vec3& target);
 
       // ------------------------------------------------------------------------
       // Obstacle Avoidance behavior
@@ -362,6 +372,63 @@ namespace OpenSteer {
       // for annotation
       bool gaudyPursuitAnnotation;
 
+      // Offset Pursuit behavior
+      Vec3 steerForOffsetPursuit(const SimpleSteer& quarry,
+         const Vec3& offset);
+      Vec3 steerForOffsetPursuit(const SimpleSteer& quarry,
+         const Vec3& offset,
+         const float maxPredictionTime);
+
+
+      // Leader Following behavior
+      Vec3 steerForLeaderFollowing(const SimpleSteer& leader,
+         const float behindDistance);
+      Vec3 steerForLeaderFollowing(const SimpleSteer& leader,
+         const float behindDistance,
+         const float maxPredictionTime);
+
+
+      // Wall Following behavior
+      Vec3 steerForWallFollowing(const float minTimeToCollision,
+         const ObstacleGroup& walls,
+         const float wallAvoidanceWeight, SimpleAnnotate* annotate);
+
+
+      // Containment behavior
+      Vec3 steerForContainment(const Vec3& center,
+         const float radius,
+         const float predictionTime);
+
+
+      // Flow Field Following behavior
+      Vec3 steerToFollowFlowField(const FlowField& field);
+
+
+      // Explore behavior
+      Vec3 steerForExplore(float dt, float changeInterval, float exploreRadius, Vec3& exploreTarget);
+      float timeSinceExploreTarget = 0;
+
+      // Forage behavior
+      Vec3 steerForForage(const std::vector<Vec3>& foodPositions, float dt);
+
+
+      // Interpose behavior
+      Vec3 steerForInterpose(const SimpleSteer& vA, const SimpleSteer& vB);
+
+
+      // Shadow behavior (path shadowing)
+      Vec3 steerForShadow(Pathway& path, float predictionTime, float shadowDistance);
+
+
+      // Docking behavior
+      Vec3 steerForDocking(const SimpleSteer& target);
+
+
+      // Hide behavior
+      Vec3 steerForHide(const SimpleSteer& menace,
+         const std::vector<SimpleSteer*>& blockers,
+         float hidingDistance,
+         float maxPredictionTime);
 
       // ------------------------------------------------------------------------
       // evasion of another vehicle

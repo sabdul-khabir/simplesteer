@@ -73,7 +73,13 @@ namespace OpenSteer {
         return (a-b).length();
     } 
     
-    
+    /**
+    * Retuns squared distance between @a a and @a b.
+    */
+    inline float distanceSquared(const Vec3& a, const Vec3& b) {
+       return (a - b).lengthSquared();
+    }
+
     /**
      * Elementwise relative tolerance comparison of @a lhs and @a rhs taking
      * the range of the elements into account.

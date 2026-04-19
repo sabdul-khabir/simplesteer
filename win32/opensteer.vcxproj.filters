@@ -139,5 +139,8 @@
     <ClInclude Include="..\include\utils\SimpleAnnotate.h">
       <Filter>utils_include</Filter>
     </ClInclude>
+    <ClInclude Include="..\include\utils\FlowField.h">
+      <Filter>utils_include</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

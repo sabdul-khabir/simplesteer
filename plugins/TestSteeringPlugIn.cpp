@@ -20,6 +20,7 @@
 #include "Utils/Color.h"
 #include "OpenSteerDemo.h"
 #include "Path/PolylineSegmentedPathwaySingleRadius.h"
+#include "utils/Utilities.h"
 
 #include <vector>
 #include <iostream>
@@ -61,7 +62,7 @@ public:
         return &_descBuffer[0];
 	 }
     // selection order (after built-ins)
-    virtual float selectionOrderSortKey (void) override { return 1.0f; }
+    virtual float selectionOrderSortKey (void) override { return 10.0f; }
 
     // allow request for initial selection (default false)
     virtual bool requestInitialSelection (void) override { return false; }
@@ -99,6 +100,9 @@ private:
        ZigZag,
        StraightLine,
 		 RandomWalk,
+       Figure8,
+       PingPong,
+       Drift,
 		 TargetBehaviorCount
     };
     TargetBehavior _targetMode;
@@ -488,7 +492,6 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             _globalTarget.x = 4.0f * cosf(t * 0.3f);
             _globalTarget.z = 4.0f * sinf(t * 0.3f);
             _globalTarget.y = 0.0f;
-            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
          }
 			break;
       case Stationary:
@@ -502,18 +505,16 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
 			_globalTarget.x = vel * currentTime;
 			_globalTarget.z = amplitude * sinf(currentTime * angularSpeed);
          _globalTarget.y = 0.0f;
-         _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
       }
       break;
       case Circular:
          {
             const float t = currentTime;
-            const float radius = 4.0f;
+            const float radius = 1.1f * t;//growth
 				const float angularSpeed = 0.3f;
             _globalTarget.x = radius * cosf(t * angularSpeed);
             _globalTarget.z = radius * sinf(t * angularSpeed);
             _globalTarget.y = 0.0f;
-            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
          }
 			break;
       case ZigZag:
@@ -522,12 +523,10 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             const float vel = 4.0f;
             const float amplitude = 4.0f;
 				const float w = 0.3f;//angular velocity of zigzag
-            const float pi = 3.14159265f;
 
-            _globalTarget.x = amplitude * (2.0 / pi) * asinf(sinf(w * t));
+            _globalTarget.x = amplitude * (2.0 / OPENSTEER_M_PI) * asinf(sinf(w * t));
             _globalTarget.z = vel * t;
             _globalTarget.y = 0.0f;
-            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
 		   } 
          break;
          case StraightLine:
@@ -537,7 +536,6 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             _globalTarget.x = vel * currentTime;
             _globalTarget.z = 0.0f;
             _globalTarget.y = 0.0f;
-            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
 			}
          break;
          case RandomWalk:
@@ -545,12 +543,41 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             _globalTarget.x += (rand() % 200 - 100) / 10.0f * currentTime;
             _globalTarget.z += (rand() % 200 - 100) / 10.0f * currentTime;
             _globalTarget.y = 0.0f;
-				_targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
 			}
+         break;
+         case Figure8://Lissajous
+         {
+            const float A = 80.0f;
+            const float B = 40.0f;
+            const float Phase = 0.0;
+            _globalTarget.x = A * sin(currentTime);
+            _globalTarget.z = B * sin(2 * currentTime + Phase);
+            _globalTarget.y = 0.0f;
+         }
+         break;
+         case PingPong:
+         {
+            const float A = 100.0f;
+            const float Freq = 0.5f;
+            _globalTarget.x = A * (2.0f / OPENSTEER_M_PI) * asin(sin(Freq * currentTime));
+            _globalTarget.z = 0;
+            _globalTarget.y = 0.0f;
+         }
+         break;
+         case Drift:
+         {
+            const float r = 80.0f;
+            float xx = r * cos(currentTime);
+            float yy = r * sin(currentTime);
+            _globalTarget.x = xx + 8.0f * sin(7.0f * currentTime);
+            _globalTarget.z = yy + 5.0f * cos(5.0f * currentTime);
+            _globalTarget.y = 0.0f;
+         }
          break;
          default:
             break;
-   }
+      }
+      _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
 }
 // ----------------------------------------------------------------------------
 // create path for PlugIn 
@@ -656,4 +683,4 @@ PolylineSegmentedPathwaySingleRadius* getTestPath(void)
 // instantiate the plugin (single global instance)
 // ---------------------------------------------------------------------------
 
-static TestSteeringPlugIn gTestSteeringPlugIn;
+static TestSteeringPlugIn gTestSteeringPlugIn;  //register plugin

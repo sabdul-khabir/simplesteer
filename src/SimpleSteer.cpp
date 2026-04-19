@@ -1,5 +1,6 @@
 #include "OpenSteer/SimpleSteer.h"
 #include "utils/SimpleAnnotate.h"
+#include "OpenSteer/Vec3Utilities.h"
 
 namespace OpenSteer {
 
@@ -54,6 +55,26 @@ namespace OpenSteer {
       return desiredVelocity - velocity();
    }
 
+   // ----------------------------------------------------------------------------
+   // Arrival behavior
+   Vec3 SimpleSteer::steerForArrival(const Vec3& target)
+   {
+      const Vec3 offset = target - space.position();
+      const float distance = offset.length();
+
+      // XXX perhaps this should be a parameter
+      const float slowingRadius = radius() * 3;
+
+      if (distance > 0)
+      {
+         const float rampedSpeed = maxSpeed() * (distance / slowingRadius);
+         const float clippedSpeed = (rampedSpeed > maxSpeed()) ? maxSpeed() : rampedSpeed;
+         Vec3 desiredVelocity = (offset / distance) * clippedSpeed;
+         return desiredVelocity - velocity();
+      }
+
+      return Vec3::zero;
+   }
 
    // ----------------------------------------------------------------------------
    // Path Following behaviors
@@ -634,6 +655,299 @@ namespace OpenSteer {
          (gaudyPursuitAnnotation ? color : gGray40));
 
       return steerForSeek(target);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Offset Pursuit behavior
+   //
+   // Steers to maintain a given offset from a quarry vehicle. The offset is
+   // specified in the quarry's local space. So Vec3(0,0,-10) is 10 units
+   // directly behind the quarry.
+   Vec3 SimpleSteer::steerForOffsetPursuit(const SimpleSteer& quarry, const Vec3& offset)
+   {
+      return steerForOffsetPursuit(quarry, offset, FLT_MAX);
+   }
+
+
+   Vec3 SimpleSteer::steerForOffsetPursuit(const SimpleSteer& quarry,
+         const Vec3& offset,
+         const float maxPredictionTime)
+   {
+      // calculate the world-space offset point
+      const Vec3 worldOffsetPoint = quarry.space.globalizePosition(offset);
+
+      // estimate time to reach that point
+      const Vec3 offsetToPoint = worldOffsetPoint - space.position();
+      const float distance = offsetToPoint.length();
+
+      if (distance > 0)
+      {
+         const float mySpeed = speed();
+         if (mySpeed > 0)
+         {
+            float time = distance / mySpeed;
+            if (time > maxPredictionTime) time = maxPredictionTime;
+            const Vec3 futureWorldOffsetPoint = worldOffsetPoint + (quarry.velocity() * time);
+            return steerForArrival(futureWorldOffsetPoint);
+         }
+      }
+
+      // if distance or speed is zero, just arrive at current offset point
+      return steerForArrival(worldOffsetPoint);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Leader Following behavior
+   //
+   // Steers to follow a leader vehicle, staying a given distance behind.
+   Vec3 SimpleSteer::steerForLeaderFollowing(const SimpleSteer& leader,
+         const float behindDistance)
+   {
+      return steerForLeaderFollowing(leader, behindDistance, FLT_MAX);
+   }
+
+   Vec3 SimpleSteer::steerForLeaderFollowing(const SimpleSteer& leader,
+         const float behindDistance,
+         const float maxPredictionTime)
+   {
+      const Vec3 behindOffset(0, 0, -behindDistance);
+      return steerForOffsetPursuit(leader, behindOffset, maxPredictionTime);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Wall Following behavior
+   //
+   // Steers to move parallel to a series of walls (represented as a group of
+   // obstacles). The vehicle attempts to move forward while being pushed away
+   // from the walls.
+   Vec3 SimpleSteer::steerForWallFollowing(const float minTimeToCollision,
+         const ObstacleGroup& walls,
+         const float wallAvoidanceWeight, SimpleAnnotate* annotate)
+   {
+      // steering to go forward
+      const Vec3 forwardForce = space.forward();
+
+      // steering to avoid walls
+      const Vec3 avoidanceForce = steerToAvoidObstacles(minTimeToCollision, walls, annotate);
+
+      // combine them
+      return forwardForce + (avoidanceForce * wallAvoidanceWeight);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Containment behavior
+   //
+   // Steers to keep the vehicle inside a spherical container.
+   Vec3 SimpleSteer::steerForContainment(const Vec3& center,
+         const float radius,
+         const float predictionTime)
+   {
+      const Vec3 futurePosition = predictFuturePosition(predictionTime);
+      const float futureDistance = Vec3::distance(futurePosition, center);
+
+      if (futureDistance > radius)
+      {
+         // future position is outside the sphere, seek center
+         return steerForSeek(center);
+      }
+      else
+      {
+         // all is well, no steering required
+         return Vec3::zero;
+      }
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Flow Field Following behavior
+   //
+   // Steers to align with and match the velocity of a flow field.
+   Vec3 SimpleSteer::steerToFollowFlowField(const FlowField& field)
+   {
+      const Vec3 desiredVelocity = field.lookup(space.position());
+      return desiredVelocity - velocity();
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Explore behavior
+   //
+   // Steers to explore the environment by selecting random target points to
+   // arrive at.
+   Vec3 SimpleSteer::steerForExplore(float dt, float changeInterval, float exploreRadius, Vec3& exploreTarget)
+   {
+      timeSinceExploreTarget += dt;
+      if (timeSinceExploreTarget > changeInterval)
+      {
+         const float r = exploreRadius * sqrt(frandom01());
+         const float angle = frandom01() * 2.0 * OPENSTEER_M_PI;
+         const Vec3 offset(r * cos(angle), 0, r * sin(angle));
+         exploreTarget = space.position() + offset;
+         timeSinceExploreTarget = 0;
+      }
+      return steerForArrival(exploreTarget);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Forage behavior
+   //
+   // Steers to find and approach the nearest of a group of food sources. If
+   // no food is available, it wanders.
+   Vec3 SimpleSteer::steerForForage(const std::vector<Vec3>& foodPositions, float dt)
+   {
+      if (foodPositions.empty())
+      {
+         return steerForWander(dt);
+      }
+
+      float minDistanceSquared = FLT_MAX;
+      Vec3 nearestPosition = Vec3::zero;
+
+      for (const auto& foodPos : foodPositions)
+      {
+         const float distSq = distanceSquared(space.position(), foodPos);
+         if (distSq < minDistanceSquared)
+         {
+            minDistanceSquared = distSq;
+            nearestPosition = foodPos;
+         }
+      }
+
+      return steerForArrival(nearestPosition);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Interpose behavior
+   //
+   // Steers to position the vehicle between two other vehicles.
+   Vec3 SimpleSteer::steerForInterpose(const SimpleSteer& vA, const SimpleSteer& vB)
+   {
+      // calculate midpoint of current positions
+      const Vec3 midPoint = (vA.space.position() + vB.space.position()) / 2.0f;
+
+      if (speed() <= 0.0f)
+      {
+         return steerForArrival(midPoint);
+      }
+
+      // estimate time to reach that midpoint
+      const float timeToMidPoint = Vec3::distance(space.position(), midPoint) / speed();
+
+      // predict future positions of A and B
+      const Vec3 futureAPos = vA.predictFuturePosition(timeToMidPoint);
+      const Vec3 futureBPos = vB.predictFuturePosition(timeToMidPoint);
+
+      // calculate future midpoint
+      const Vec3 futureMidPoint = (futureAPos + futureBPos) / 2.0f;
+
+      // arrive at that point
+      return steerForArrival(futureMidPoint);
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Shadow behavior
+   //
+   // Steers to follow a path, but keeping a given distance from the path's
+   // spine. The vehicle does not need to stay inside the path.
+   Vec3 SimpleSteer::steerForShadow(Pathway& path, float predictionTime, float shadowDistance)
+   {
+      const Vec3 futurePosition = predictFuturePosition(predictionTime);
+
+      Vec3 tangent;
+      float outside;
+      const Vec3 onPath = path.mapPointToPath(futurePosition, tangent, outside);
+
+      // steering to move along the path
+      const Vec3 alongPathForce = tangent;
+
+      // steering to maintain shadow distance
+      Vec3 correctionForce = Vec3::zero;
+      const Vec3 offsetFromSpine = futurePosition - onPath;
+      const float currentDistanceFromSpine = offsetFromSpine.length();
+
+      if (currentDistanceFromSpine > 0)
+      {
+         const float distanceError = currentDistanceFromSpine - shadowDistance;
+         correctionForce = (offsetFromSpine / -currentDistanceFromSpine) * distanceError;
+      }
+
+      // combine them and return
+      return alongPathForce + correctionForce;
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Docking behavior
+   //
+   // Steers to approach a target vehicle and match its orientation.
+   Vec3 SimpleSteer::steerForDocking(const SimpleSteer& target)
+   {
+      // steering for arrival
+      const Vec3 arrivalForce = steerForArrival(target.space.position());
+
+      // steering for alignment
+      const Vec3 alignmentForce = target.space.forward() - space.forward();
+
+      // combine them
+      return arrivalForce + alignmentForce;
+   }
+
+
+   // ----------------------------------------------------------------------------
+   // Hide behavior
+   //
+   // Steers to find a hiding spot behind a group of "blocker" vehicles,
+   // with respect to a "menace" vehicle. If no hiding spot is found, it
+   // evades the menace.
+   Vec3 SimpleSteer::steerForHide(const SimpleSteer& menace,
+         const std::vector<SimpleSteer*>& blockers,
+         float hidingDistance,
+         float maxPredictionTime)
+   {
+      float minDistanceSquared = FLT_MAX;
+      Vec3 bestHidingSpot = Vec3::zero;
+      bool foundHidingSpot = false;
+
+      for (const auto& blocker : blockers)
+      {
+         if (blocker == this) continue; // can't hide behind myself
+
+         // calculate hiding spot behind this blocker
+         const Vec3 offset = blocker->space.position() - menace.space.position();
+         const float offsetLength = offset.length();
+
+         if (offsetLength > 0)
+         {
+            const Vec3 direction = offset / offsetLength;
+            const Vec3 hidingSpot = blocker->space.position() + direction * (blocker->radius() + hidingDistance);
+
+            // check if this is the nearest hiding spot so far
+            const float distSq = distanceSquared(space.position(), hidingSpot);
+            if (distSq < minDistanceSquared)
+            {
+               minDistanceSquared = distSq;
+               bestHidingSpot = hidingSpot;
+               foundHidingSpot = true;
+            }
+         }
+      }
+
+      if (foundHidingSpot)
+      {
+         return steerForArrival(bestHidingSpot);
+      }
+      else
+      {
+         // no blockers, so evade the menace
+         return steerForEvasion(menace, maxPredictionTime);
+      }
    }
 
    // ----------------------------------------------------------------------------
