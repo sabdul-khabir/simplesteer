@@ -1,0 +1,659 @@
+// ----------------------------------------------------------------------------
+//
+// TestSteeringPlugIn.cpp
+//
+// A simple PlugIn that exercises many of the steering functions provided by
+// OpenSteer::SimpleSteer.  It is modeled on the style of the sample plugins
+// included with OpenSteerDemo.
+//
+// - Creates a small flock of test vehicles
+// - Provides a set of behavior modes that exercise different steering calls
+// - Provides function-key handlers (F1..F8) to switch modes and tweak
+//   parameters for steering functions that accept tunable arguments.
+//
+// ----------------------------------------------------------------------------
+
+#include "PlugIn.h"
+#include "Annotation.h"
+#include "OpenSteer/SimpleSteer.h"
+#include "OpenSteer/Vec3.h"
+#include "Utils/Color.h"
+#include "OpenSteerDemo.h"
+#include "Path/PolylineSegmentedPathwaySingleRadius.h"
+
+#include <vector>
+#include <iostream>
+#include <sstream>
+#include <cstdlib> // rand()
+#include <cmath>
+#include <algorithm>
+
+using namespace ::OpenSteer;
+
+// ---------------------------------------------------------------------------
+// TestSteeringPlugIn : public PlugIn
+//
+// This plugin creates several instances of SimpleSteer (TestVehicle) and
+// in its update loop calls the steering functions in SimpleSteer with
+// various parameters.  Function keys (F1..F8) change modes and parameters.
+//
+// NOTE: a single global instance of the plugin is created at the end of
+//       this file, matching the pattern used by other plugins.
+//
+
+class TestSteeringPlugIn : public PlugIn
+{
+public:
+    TestSteeringPlugIn (void);
+    virtual ~TestSteeringPlugIn ();
+
+    // AbstractPlugIn required methods
+    virtual void open (void) override;
+    virtual void update (const float currentTime, const float elapsedTime) override;
+    virtual void redraw (const float currentTime, const float elapsedTime) override;
+    virtual void close (void) override;
+    virtual void reset (void) override;
+
+    virtual const char* name (void) override { return "TestSteering"; }
+
+    virtual const char* description(void) override
+    {
+        return &_descBuffer[0];
+	 }
+    // selection order (after built-ins)
+    virtual float selectionOrderSortKey (void) override { return 1.0f; }
+
+    // allow request for initial selection (default false)
+    virtual bool requestInitialSelection (void) override { return false; }
+
+    // function keys for changing mode and parameters
+    virtual void handleFunctionKeys (int keyNumber) override;
+    virtual void printMiniHelpForFunctionKeys (void) override;
+    virtual const char* getFunctionKeyHelp(int keyNumber) override;
+    // return vehicles created by this plugin
+    virtual const std::vector<SimpleSteer*>& allVehicles (void) override { return _vehicles; }
+
+private:
+   void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elapsedTime);
+
+    // simple test vehicle (uses SimpleSteer directly)
+    struct TestVehicle : public SimpleSteer
+    {
+       TestVehicle(void) { reset();
+         // 10 seconds with 200 points along the trail
+         annotate.setTrailParameters(10, 200);
+       }
+
+        AnnotationMixin annotate;
+    };
+
+    std::vector<SimpleSteer*> _vehicles;
+    Vec3 _globalTarget; // a movable target point used by some steering methods
+
+    enum TargetBehavior
+    {
+       Circle,
+       Stationary,
+       Sine,
+       Circular,
+       ZigZag,
+       StraightLine,
+		 RandomWalk,
+		 TargetBehaviorCount
+    };
+    TargetBehavior _targetMode;
+	 AnnotationMixin _targetAnnotate; // for visualizing the target's position and trail
+    // behavior modes that exercise different steering methods
+    enum BehaviorMode
+    {
+        bmWander = 0,
+        bmSeek,
+        bmFlee,
+        bmxxxSeek,
+        bmxxxFlee,
+        bmFollowPath,
+        bmStayOnPath,
+		  bmAvoidObstacles,
+        bmPursuit,
+        bmEvasion,
+        bmSeparation,
+        bmAlignment,
+        bmCohesion,
+        bmBoidsCombine,
+        bmAvoidNeighbors,
+        bmTargetSpeed,
+        bmCount
+    };
+
+    int _mode;
+    // parameters tunable via function keys (F2..F7)
+    float _minTimeToCollision;   // used by avoid-neighbors
+    float _maxPredictionTime;    // used by pursuit/evasion
+    float _targetSpeed;          // used by steerForTargetSpeed
+
+	 char _descBuffer[2048]; // for assembling description string with current parameter values
+};
+
+// ---------------------------------------------------------------------------
+
+TestSteeringPlugIn::TestSteeringPlugIn (void)
+    : _globalTarget (0,0,0),
+      _mode (bmWander),
+      _minTimeToCollision (2.0f),
+      _maxPredictionTime (5.0f),
+      _targetSpeed (1.0f),
+      _targetMode(Circle)
+{
+	memset(_descBuffer, 0, sizeof(_descBuffer));
+    // register plugin instance in the registry (via PlugIn ctor)
+   // addToRegistry(); // Note: PlugIn::addToRegistry is private; this call is only
+                     // symbolic to match single-instance pattern. The global
+                     // instance below will be constructed and registered.
+}
+
+TestSteeringPlugIn::~TestSteeringPlugIn ()
+{
+    close();
+}
+
+// ---------------------------------------------------------------------------
+
+void TestSteeringPlugIn::open (void)
+{
+    // create a small flock (10 vehicles) arranged roughly in a circle
+    const int count = 12;
+    const float radius = 6.0f;
+    _vehicles.clear();
+    for (int i = 0; i < count; ++i)
+    {
+        TestVehicle* v = new TestVehicle();
+        const float ang = (2.0f * 3.14159265f * float(i)) / float(count);
+        const Vec3 pos(radius * cosf(ang), 0.0f, radius * sinf(ang));
+        v->space.setPosition(pos);
+        v->space.setForward((Vec3::zero - pos).normalize()); // initially point to center
+        v->setRadius(0.5f);
+        v->setMass(1.0f);
+        v->setMaxForce(0.5f);
+        v->setMaxSpeed(3.0f);
+        v->setSpeed(1.0f);
+        _vehicles.push_back(v);
+    }
+
+    // set a target a short distance in front of the origin
+    _globalTarget = Vec3(0.0f, 0.0f, 0.0f);
+
+    std::cout << "[TestSteering] opened with " << _vehicles.size() << " vehicles\n";
+    std::cout << "[TestSteering] starting mode: Wander (F1 to cycle modes)\n";
+}
+
+void TestSteeringPlugIn::close (void)
+{
+    for (size_t i = 0; i < _vehicles.size(); ++i)
+    {
+        delete _vehicles[i];
+    }
+    _vehicles.clear();
+}
+
+void TestSteeringPlugIn::reset (void)
+{
+    close();
+    open();
+}
+
+// ---------------------------------------------------------------------------
+// update:
+//   For each vehicle compute a steering vector by calling the corresponding
+//   SimpleSteer steering function(s) and apply the steering using
+//   SimpleSteer::applySteeringForce.
+// ---------------------------------------------------------------------------
+
+void TestSteeringPlugIn::update (const float currentTime, const float elapsedTime)
+{
+
+    // convenience ref to all vehicles for neighborhood-based methods
+    std::vector<SimpleSteer*>& others = _vehicles;
+
+    for (size_t i = 0; i < _vehicles.size(); ++i)
+    {
+        SimpleSteer* v = _vehicles[i];
+        Vec3 steering = Vec3::zero;
+
+        switch (_mode)
+        {
+        case bmWander:
+            steering = v->steerForWander(elapsedTime);
+            break;
+
+        case bmSeek:
+            steering = v->steerForSeek(_globalTarget);
+            break;
+
+        case bmFlee:
+            steering = v->steerForFlee(_globalTarget);
+            break;
+
+        case bmxxxSeek:
+           steering = v->xxxsteerForSeek(_globalTarget);
+           break;
+
+        case bmxxxFlee:
+           steering = v->xxxsteerForFlee(_globalTarget);
+           break;
+
+        case bmFollowPath:
+           //Vec3 steerToFollowPath(const int direction,const float predictionTime, Pathway & path,SimpleAnnotate * annotate);
+           break;
+
+        case bmStayOnPath:
+           //Vec3 steerToStayOnPath(const float predictionTime, Pathway& path);
+           break;
+
+        case bmAvoidObstacles:
+           //Vec3 steerToAvoidObstacles(const float minTimeToCollision,const ObstacleGroup & obstacles,SimpleAnnotate * annotate);
+           break;
+
+        case bmPursuit:
+            {
+                // pick another vehicle as quarry (next in list)
+                SimpleSteer& quarry = *(*(&others[(i+1) % others.size()]));
+                steering = v->steerForPursuit(quarry, _maxPredictionTime, NULL);
+            }
+            break;
+
+        case bmEvasion:
+            {
+                SimpleSteer& menace = *(*(&others[(i+1) % others.size()]));
+                steering = v->steerForEvasion(menace, _maxPredictionTime);
+            }
+            break;
+
+        case bmSeparation:
+            steering = v->steerForSeparation(5.0f, 0.707f, others);
+            break;
+
+        case bmAlignment:
+            steering = v->steerForAlignment(5.0f, 0.707f, others);
+            break;
+
+        case bmCohesion:
+            steering = v->steerForCohesion(5.0f, 0.707f, others);
+            break;
+
+        case bmBoidsCombine:
+            {
+                Vec3 sSep = v->steerForSeparation(3.0f, 0.707f, others);
+                Vec3 sAli = v->steerForAlignment(6.0f, 0.707f, others);
+                Vec3 sCoh = v->steerForCohesion(6.0f, 0.707f, others);
+                // simple weighted blend
+                steering = sSep * 1.5f + sAli * 1.0f + sCoh * 1.0f;
+            }
+            break;
+
+        case bmAvoidNeighbors:
+            steering = v->steerToAvoidNeighbors(_minTimeToCollision, others, NULL);
+            break;
+
+        case bmTargetSpeed:
+            steering = v->steerForTargetSpeed(_targetSpeed);
+            break;
+
+        default:
+            steering = Vec3::zero;
+            break;
+        }
+
+        // Clip steering to maxForce already in applySteeringForce
+        v->applySteeringForce(steering, elapsedTime);
+
+        // record trail for annotation if enabled
+        if (annotationIsOn())
+        {
+            // record trail vertex using global clock time
+
+            // use global procedural function if available
+            ((TestVehicle*)v)->annotate.recordTrailVertex(currentTime, v->space.position());
+        }
+    }
+
+    UpdateTarget(currentTime, elapsedTime);
+}
+
+// ---------------------------------------------------------------------------
+// redraw:
+//   draw each vehicle as a small disk and annotate steering vectors and
+//   parameters. Uses the global deferred annotation routines provided by
+//   Annotation.h
+// ---------------------------------------------------------------------------
+
+void TestSteeringPlugIn::redraw (const float currentTime, const float elapsedTime)
+{
+    // draw each vehicle as a small disk on XZ plane and a forward vector
+    const Color bodyColor(0.2f, 0.6f, 1.0f);
+    const Color selectedColor(1.0f, 0.2f, 0.2f);
+    const float diskRadius = 0.4f;
+
+    for (size_t i = 0; i < _vehicles.size(); ++i)
+    {
+        const SimpleSteer* v = _vehicles[i];
+        drawXZDisk(diskRadius, v->space.position(), bodyColor, 8);
+
+        // draw forward vector
+        const Vec3 fw = v->space.forward() * (v->radius() * 2.0f);
+        drawLine(v->space.position(), v->space.position() + fw, selectedColor);
+
+        ((TestVehicle*)v)->annotate.drawTrail();
+    }
+
+    // draw the target
+    drawXZDisk(0.2f, _globalTarget, Color(1,0,0), 8);
+
+	 _targetAnnotate.drawTrail(gRed, gDarkRed);
+    // draw text annotation for current mode and parameters
+    std::ostringstream msg;
+    msg << "[TestSteering] Mode: ";
+    switch (_mode)
+    {
+    case bmWander: msg << "Wander (steerForWander)"; break;
+    case bmSeek: msg << "Seek (steerForSeek)"; break;
+    case bmFlee: msg << "Flee (steerForFlee)"; break;
+    case bmxxxSeek: msg << "xxxSeek (xxxsteerForSeek)"; break;
+    case bmxxxFlee: msg << "xxxFlee (xxxsteerForFlee)"; break;
+    case bmFollowPath: msg << "Follow Path (steerToFollowPath)"; break;
+    case bmStayOnPath: msg << "Stay On Path (steerToStayOnPath)"; break;
+    case bmAvoidObstacles: msg << "Avoid Obstacles (steerToAvoidObstacles)"; break;
+    case bmPursuit: msg << "Pursuit (steerForPursuit)"; break;
+    case bmEvasion: msg << "Evasion (steerForEvasion)"; break;
+    case bmSeparation: msg << "Separation (steerForSeparation)"; break;
+    case bmAlignment: msg << "Alignment (steerForAlignment)"; break;
+    case bmCohesion: msg << "Cohesion (steerForCohesion)"; break;
+    case bmBoidsCombine: msg << "Boids Combine (Sep+Ali+Coh)"; break;
+    case bmAvoidNeighbors: msg << "Avoid Neighbors (steerToAvoidNeighbors)"; break;
+    case bmTargetSpeed: msg << "Target Speed (steerForTargetSpeed)"; break;
+    default: msg << "Unknown"; break;
+    }
+
+    msg << std::endl << "  | minTimeToCollision=" << _minTimeToCollision
+        << "  maxPrediction=" << _maxPredictionTime
+        << "  targetSpeed=" << _targetSpeed;
+
+    //OpenSteerDemo::printMessage(msg.str().c_str());
+	 strncpy(_descBuffer, msg.str().c_str(), sizeof(_descBuffer) - 1);
+	 _descBuffer[sizeof(_descBuffer) - 1] = '\0';
+}
+
+// ---------------------------------------------------------------------------
+// handleFunctionKeys:
+//   Interpret F1..F8 to control mode and tuning parameters
+// ---------------------------------------------------------------------------
+
+void TestSteeringPlugIn::handleFunctionKeys (int keyNumber)
+{
+    // OpenSteerDemo typically uses 1..12 for F1..F12; plugin receives that index.
+    switch (keyNumber)
+    {
+    case 1: // F1: cycle behavior mode
+        _mode = (_mode + 1) % bmCount;
+        std::cout << "[TestSteering] mode -> " << _mode << std::endl;
+        break;
+
+    case 2: // F2: decrease minTimeToCollision
+        _minTimeToCollision = max(0.1f, _minTimeToCollision - 0.5f);
+        std::cout << "[TestSteering] minTimeToCollision -> " << _minTimeToCollision << std::endl;
+        break;
+
+    case 3: // F3: increase minTimeToCollision
+        _minTimeToCollision += 0.5f;
+        std::cout << "[TestSteering] minTimeToCollision -> " << _minTimeToCollision << std::endl;
+        break;
+
+    case 4: // F4: decrease maxPredictionTime
+        _maxPredictionTime = max(0.1f, _maxPredictionTime - 0.5f);
+        std::cout << "[TestSteering] maxPredictionTime -> " << _maxPredictionTime << std::endl;
+        break;
+
+    case 5: // F5: increase maxPredictionTime
+        _maxPredictionTime += 0.5f;
+        std::cout << "[TestSteering] maxPredictionTime -> " << _maxPredictionTime << std::endl;
+        break;
+
+    case 6: // F6: decrease targetSpeed
+        _targetSpeed = max(0.0f, _targetSpeed - 0.1f);
+        std::cout << "[TestSteering] targetSpeed -> " << _targetSpeed << std::endl;
+        break;
+
+    case 7: // F7: increase targetSpeed
+        _targetSpeed += 0.1f;
+        std::cout << "[TestSteering] targetSpeed -> " << _targetSpeed << std::endl;
+        break;
+
+    case 8: // F8: teleport global target to random location (useful to test Seek/Flee)
+        _globalTarget.x = (rand() % 200 - 100) / 10.0f;
+        _globalTarget.z = (rand() % 200 - 100) / 10.0f;
+        _globalTarget.y = 0.0f;
+        std::cout << "[TestSteering] globalTarget -> " << _globalTarget.x << "," << _globalTarget.y << "," << _globalTarget.z << std::endl;
+        break;
+
+    case 9: // F9: cycle target behavior mode
+        _targetMode = static_cast<TargetBehavior>((_targetMode + 1) % TargetBehaviorCount);
+        std::cout << "[TestSteering] targetMode -> " << _targetMode << std::endl;
+		  break;
+    default:
+        // ignore other function keys
+        break;
+    }
+}
+
+void TestSteeringPlugIn::printMiniHelpForFunctionKeys (void)
+{
+    OpenSteerDemo::printMessage("TestSteering PlugIn F-keys:");
+    OpenSteerDemo::printMessage("F1 : cycle behavior mode");
+    OpenSteerDemo::printMessage("F2 : dec minTimeToCollision (avoidNeighbors)");
+    OpenSteerDemo::printMessage("F3 : inc minTimeToCollision (avoidNeighbors)");
+    OpenSteerDemo::printMessage("F4 : dec maxPredictionTime (pursuit/evasion)");
+    OpenSteerDemo::printMessage("F5 : inc maxPredictionTime (pursuit/evasion)");
+    OpenSteerDemo::printMessage("F6 : dec targetSpeed (steerForTargetSpeed)");
+    OpenSteerDemo::printMessage("F7 : inc targetSpeed (steerForTargetSpeed)");
+    OpenSteerDemo::printMessage("F8 : move global test target to random location (seek/flee)");
+}
+
+const char* TestSteeringPlugIn::getFunctionKeyHelp(int keyNumber)
+{
+   switch (keyNumber)
+    {
+    case 1: return "F1 : cycle behavior mode";
+    case 2: return "F2 : dec minTimeToCollision (avoidNeighbors)";
+    case 3: return "F3 : inc minTimeToCollision (avoidNeighbors)";
+    case 4: return "F4 : dec maxPredictionTime (pursuit/evasion)";
+    case 5: return "F5 : inc maxPredictionTime (pursuit/evasion)";
+    case 6: return "F6 : dec targetSpeed (steerForTargetSpeed)";
+    case 7: return "F7 : inc targetSpeed (steerForTargetSpeed)";
+    case 8: return "F8 : move global test target to random location (seek/flee)";
+    default: return NULL;
+	}
+}
+
+void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elapsedTime)
+{
+   char buf[1024];
+   snprintf(buf, 1024, "time:%f elasped:%f", currentTime, elapsedTime);
+
+   OpenSteerDemo::printMessage(buf);
+      switch (_targetMode)
+      {
+         case Circle:
+         {
+            // move the global target slowly in a circle for dynamic tests
+            const float t = currentTime;
+            _globalTarget.x = 4.0f * cosf(t * 0.3f);
+            _globalTarget.z = 4.0f * sinf(t * 0.3f);
+            _globalTarget.y = 0.0f;
+            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+         }
+			break;
+      case Stationary:
+      // do nothing
+			break;
+      case Sine:
+      {
+         const float vel = 4.0f;
+			const float angularSpeed = 0.3f;
+			const float amplitude = 4.0f;
+			_globalTarget.x = vel * currentTime;
+			_globalTarget.z = amplitude * sinf(currentTime * angularSpeed);
+         _globalTarget.y = 0.0f;
+         _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+      }
+      break;
+      case Circular:
+         {
+            const float t = currentTime;
+            const float radius = 4.0f;
+				const float angularSpeed = 0.3f;
+            _globalTarget.x = radius * cosf(t * angularSpeed);
+            _globalTarget.z = radius * sinf(t * angularSpeed);
+            _globalTarget.y = 0.0f;
+            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+         }
+			break;
+      case ZigZag:
+         {
+            const float t = currentTime;
+            const float vel = 4.0f;
+            const float amplitude = 4.0f;
+				const float w = 0.3f;//angular velocity of zigzag
+            const float pi = 3.14159265f;
+
+            _globalTarget.x = amplitude * (2.0 / pi) * asinf(sinf(w * t));
+            _globalTarget.z = vel * t;
+            _globalTarget.y = 0.0f;
+            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+		   } 
+         break;
+         case StraightLine:
+         {
+            const float t = currentTime;
+            const float vel = 4.0f;
+            _globalTarget.x = vel * currentTime;
+            _globalTarget.z = 0.0f;
+            _globalTarget.y = 0.0f;
+            _targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+			}
+         break;
+         case RandomWalk:
+         {
+            _globalTarget.x += (rand() % 200 - 100) / 10.0f * currentTime;
+            _globalTarget.z += (rand() % 200 - 100) / 10.0f * currentTime;
+            _globalTarget.y = 0.0f;
+				_targetAnnotate.recordTrailVertex(currentTime, _globalTarget);
+			}
+         break;
+         default:
+            break;
+   }
+}
+// ----------------------------------------------------------------------------
+// create path for PlugIn 
+//
+//
+//        | gap |
+//
+//        f      b
+//        |\    /\        -
+//        | \  /  \       ^
+//        |  \/    \      |
+//        |  /\     \     |
+//        | /  \     c   top
+//        |/    \g  /     |
+//        /        /      |
+//       /|       /       V      z     y=0
+//      / |______/        -      ^
+//     /  e      d               |
+//   a/                          |
+//    |<---out-->|               o----> x
+//
+
+PolylineSegmentedPathwaySingleRadius* gTestPath = NULL;
+SphereObstacle gObstacle1;
+SphereObstacle gObstacle2;
+ObstacleGroup gObstacles;
+Vec3 gEndpoint0;
+Vec3 gEndpoint1;
+bool gUseDirectedPathFollowing = true;
+// ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
+RectangleObstacle gObstacle3(7, 7);
+// ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
+PolylineSegmentedPathwaySingleRadius* getTestPath(void)
+{
+   if (gTestPath == NULL)
+   {
+      const float pathRadius = 2;
+
+      const PolylineSegmentedPathwaySingleRadius::size_type pathPointCount = 7;
+      const float size = 30;
+      const float top = 2 * size;
+      const float gap = 1.2f * size;
+      const float out = 2 * size;
+      const float h = 0.5;
+      const Vec3 pathPoints[pathPointCount] =
+      { Vec3(h + gap - out,     0,  h + top - out),  // 0 a
+       Vec3(h + gap,         0,  h + top),      // 1 b
+       Vec3(h + gap + (top / 2), 0,  h + top / 2),    // 2 c
+       Vec3(h + gap,         0,  h),          // 3 d
+       Vec3(h,             0,  h),          // 4 e
+       Vec3(h,             0,  h + top),      // 5 f
+       Vec3(h + gap,         0,  h + top / 2) };   // 6 g
+
+      gObstacle1.center = interpolate(0.2f, pathPoints[0], pathPoints[1]);
+      gObstacle2.center = interpolate(0.5f, pathPoints[2], pathPoints[3]);
+      gObstacle1.radius = 3;
+      gObstacle2.radius = 5;
+      gObstacles.push_back(&gObstacle1);
+      gObstacles.push_back(&gObstacle2);
+      // ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
+
+      gObstacles.push_back(&gObstacle3);
+
+      //         // rotated to be perpendicular with path
+      //         gObstacle3.setForward (1, 0, 0);
+      //         gObstacle3.setSide (0, 0, 1);
+      //         gObstacle3.setPosition (20, 0, h);
+
+      //         // moved up to test off-center
+      //         gObstacle3.setForward (1, 0, 0);
+      //         gObstacle3.setSide (0, 0, 1);
+      //         gObstacle3.setPosition (20, 3, h);
+
+      //         // rotated 90 degrees around path to test other local axis
+      //         gObstacle3.setForward (1, 0, 0);
+      //         gObstacle3.setSide (0, -1, 0);
+      //         gObstacle3.setUp (0, 0, -1);
+      //         gObstacle3.setPosition (20, 0, h);
+
+              // tilted 45 degrees
+      gObstacle3.space.setForward(Vec3(1, 1, 0).normalize());
+      gObstacle3.space.setSide(0, 0, 1);
+      gObstacle3.space.setUp(Vec3(-1, 1, 0).normalize());
+      gObstacle3.space.setPosition(20, 0, h);
+
+      //         gObstacle3.setSeenFrom (Obstacle::outside);
+      //         gObstacle3.setSeenFrom (Obstacle::inside);
+      gObstacle3.setSeenFrom(Obstacle::both);
+
+      // ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
+
+      gEndpoint0 = pathPoints[0];
+      gEndpoint1 = pathPoints[pathPointCount - 1];
+
+      gTestPath = new PolylineSegmentedPathwaySingleRadius(pathPointCount,
+         pathPoints,
+         pathRadius,
+         false);
+   }
+   return gTestPath;
+}
+// ---------------------------------------------------------------------------
+// instantiate the plugin (single global instance)
+// ---------------------------------------------------------------------------
+
+static TestSteeringPlugIn gTestSteeringPlugIn;
