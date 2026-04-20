@@ -110,23 +110,35 @@ private:
     // behavior modes that exercise different steering methods
     enum BehaviorMode
     {
-        bmWander = 0,
-        bmSeek,
-        bmFlee,
-        bmxxxSeek,
-        bmxxxFlee,
-        bmFollowPath,
-        bmStayOnPath,
-		  bmAvoidObstacles,
-        bmPursuit,
-        bmEvasion,
-        bmSeparation,
-        bmAlignment,
-        bmCohesion,
-        bmBoidsCombine,
-        bmAvoidNeighbors,
-        bmTargetSpeed,
-        bmCount
+       bmWander = 0,
+       bmSeek,
+       bmFlee,
+       bmxxxSeek,
+       bmxxxFlee,
+       bmFollowPath,
+       bmStayOnPath,
+       bmAvoidObstacles,
+       bmPursuit,
+       bmEvasion,
+       bmSeparation,
+       bmAlignment,
+       bmCohesion,
+       bmBoidsCombine,
+       bmAvoidNeighbors,
+       bmTargetSpeed,
+       bmArrival,
+       bmOffsetPursuit,
+       bmLeaderFollowing,
+       bmWallFollowing,
+       bmContainment,
+       bmFlowField,
+       bmExplore,
+       bmForage,
+       bmInterpose,
+       bmShadow,
+       bmDocking,
+       bmHide,
+       bmCount
     };
 
     int _mode;
@@ -134,6 +146,7 @@ private:
     float _minTimeToCollision;   // used by avoid-neighbors
     float _maxPredictionTime;    // used by pursuit/evasion
     float _targetSpeed;          // used by steerForTargetSpeed
+    Vec3  _pursuitOffset;         // used by steerForOffsetPursuit
 
 	 char _descBuffer[2048]; // for assembling description string with current parameter values
 };
@@ -146,7 +159,8 @@ TestSteeringPlugIn::TestSteeringPlugIn (void)
       _minTimeToCollision (2.0f),
       _maxPredictionTime (5.0f),
       _targetSpeed (1.0f),
-      _targetMode(Circle)
+      _targetMode(Circle),
+      _pursuitOffset(5, 0, 0)
 {
 	memset(_descBuffer, 0, sizeof(_descBuffer));
     // register plugin instance in the registry (via PlugIn ctor)
@@ -297,11 +311,73 @@ void TestSteeringPlugIn::update (const float currentTime, const float elapsedTim
         case bmAvoidNeighbors:
             steering = v->steerToAvoidNeighbors(_minTimeToCollision, others, NULL);
             break;
-
         case bmTargetSpeed:
             steering = v->steerForTargetSpeed(_targetSpeed);
             break;
-
+        case bmArrival:
+           steering = v->steerForArrival(_globalTarget);
+           break;
+        case bmOffsetPursuit:
+        {
+           // pick another vehicle as quarry (next in list)
+           SimpleSteer& quarry = *(*(&others[(i + 1) % others.size()]));
+           steering = v->steerForOffsetPursuit(quarry, _pursuitOffset);
+        }
+            break;
+        case bmLeaderFollowing:
+        {
+           // pick another vehicle as quarry (next in list)
+           SimpleSteer& quarry = *(*(&others[(i + 1) % others.size()]));
+           steering = v->steerForLeaderFollowing(quarry, 5.0f);
+        }
+            break;
+        case bmWallFollowing:
+        {
+           //steering = v->steerForWallFollowing(const float minTimeToCollision,const ObstacleGroup& walls,const float wallAvoidanceWeight, SimpleAnnotate* annotate)
+        }
+            break;
+        case bmContainment:
+        {
+           steering = v->steerForContainment(Vec3::zero, 7.0f, 1.2f);
+        }
+            break;
+        case bmFlowField:
+        {
+           //steering = v->steerToFollowFlowField(const FlowField& field);
+        }
+            break;
+        case bmExplore:
+        {
+           steering = v->steerForExplore(elapsedTime, 3.0f, 20.0f, _globalTarget);
+        }
+            break;
+        case bmForage:
+        {
+           //steering = v->steerForForage(const std::vector<Vec3>& foodPositions, float dt);
+        }
+            break;
+        case bmInterpose:
+        {
+           //steering = v->steerForInterpose(const SimpleSteer& vA, const SimpleSteer& vB);
+        }
+            break;
+        case bmShadow:
+        {
+           //steering = v->steerForShadow(Pathway& path, float predictionTime, float shadowDistance);
+        }
+            break;
+        case bmDocking:
+        {
+           // pick another vehicle as quarry (next in list)
+           SimpleSteer& quarry = *(*(&others[(i + 1) % others.size()]));
+           steering = v->steerForDocking(quarry);
+        }
+            break;
+        case bmHide:
+        {
+           //steering = v->steerForHide(const SimpleSteer& menace,const std::vector<SimpleSteer*>& blockers,float hidingDistance,float maxPredictionTime);
+        }
+            break;
         default:
             steering = Vec3::zero;
             break;
@@ -374,6 +450,18 @@ void TestSteeringPlugIn::redraw (const float currentTime, const float elapsedTim
     case bmBoidsCombine: msg << "Boids Combine (Sep+Ali+Coh)"; break;
     case bmAvoidNeighbors: msg << "Avoid Neighbors (steerToAvoidNeighbors)"; break;
     case bmTargetSpeed: msg << "Target Speed (steerForTargetSpeed)"; break;
+    case bmArrival: msg << "Arrival (steerForArrival)"; break;
+    case bmOffsetPursuit: msg << "Offset Pursuit (steerForOffsetPursuit)"; break;
+    case bmLeaderFollowing: msg << "Leader Following (steerForLeaderFollowing)"; break;
+    case bmWallFollowing: msg << "Wall Following (steerForWallFollowing)"; break;
+    case bmContainment: msg << "Containment (steerForContainment)"; break;
+    case bmFlowField: msg << "FlowField (steerForFlowField)"; break;
+    case bmExplore: msg << "Explore (steerForExplore)"; break;
+    case bmForage: msg << "Forage (steerForForage)"; break;
+    case bmInterpose: msg << "Interpose (steerForInterpose)"; break;
+    case bmShadow: msg << "Shadow (steerForShadow)"; break;
+    case bmDocking: msg << "Docking (steerForDocking)"; break;
+    case bmHide: msg << "Hide (steerForHide)"; break;
     default: msg << "Unknown"; break;
     }
 
@@ -442,6 +530,12 @@ void TestSteeringPlugIn::handleFunctionKeys (int keyNumber)
         _targetMode = static_cast<TargetBehavior>((_targetMode + 1) % TargetBehaviorCount);
         std::cout << "[TestSteering] targetMode -> " << _targetMode << std::endl;
 		  break;
+    case 10: // F10:
+       break;
+    case 11: // F11:
+       break;
+    case 12: // F12:
+       break;
     default:
         // ignore other function keys
         break;
@@ -459,6 +553,10 @@ void TestSteeringPlugIn::printMiniHelpForFunctionKeys (void)
     OpenSteerDemo::printMessage("F6 : dec targetSpeed (steerForTargetSpeed)");
     OpenSteerDemo::printMessage("F7 : inc targetSpeed (steerForTargetSpeed)");
     OpenSteerDemo::printMessage("F8 : move global test target to random location (seek/flee)");
+    OpenSteerDemo::printMessage("F9 : change motion of target");
+    OpenSteerDemo::printMessage("F10: ");
+    OpenSteerDemo::printMessage("F11: ");
+    OpenSteerDemo::printMessage("F12: ");
 }
 
 const char* TestSteeringPlugIn::getFunctionKeyHelp(int keyNumber)
@@ -473,6 +571,10 @@ const char* TestSteeringPlugIn::getFunctionKeyHelp(int keyNumber)
     case 6: return "F6 : dec targetSpeed (steerForTargetSpeed)";
     case 7: return "F7 : inc targetSpeed (steerForTargetSpeed)";
     case 8: return "F8 : move global test target to random location (seek/flee)";
+    case 9: return "F9 : change motion of target";
+    case 10:return "";
+    case 11:return "";
+    case 12:return "";
     default: return NULL;
 	}
 }
@@ -494,20 +596,20 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             _globalTarget.y = 0.0f;
          }
 			break;
-      case Stationary:
-      // do nothing
+         case Stationary:
+         // do nothing
 			break;
-      case Sine:
-      {
-         const float vel = 4.0f;
-			const float angularSpeed = 0.3f;
-			const float amplitude = 4.0f;
-			_globalTarget.x = vel * currentTime;
-			_globalTarget.z = amplitude * sinf(currentTime * angularSpeed);
-         _globalTarget.y = 0.0f;
-      }
-      break;
-      case Circular:
+         case Sine:
+         {
+            const float vel = 4.0f;
+			   const float angularSpeed = 0.3f;
+			   const float amplitude = 4.0f;
+			   _globalTarget.x = vel * currentTime;
+			   _globalTarget.z = amplitude * sinf(currentTime * angularSpeed);
+            _globalTarget.y = 0.0f;
+         }
+         break;
+         case Circular:
          {
             const float t = currentTime;
             const float radius = 1.1f * t;//growth
@@ -517,7 +619,7 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
             _globalTarget.y = 0.0f;
          }
 			break;
-      case ZigZag:
+         case ZigZag:
          {
             const float t = currentTime;
             const float vel = 4.0f;
@@ -540,8 +642,10 @@ void TestSteeringPlugIn::UpdateTarget(const float currentTime, const float elaps
          break;
          case RandomWalk:
          {
-            _globalTarget.x += (rand() % 200 - 100) / 10.0f * currentTime;
-            _globalTarget.z += (rand() % 200 - 100) / 10.0f * currentTime;
+            //_globalTarget.x += (rand() % 200 - 100) / 10.0f * currentTime;
+            //_globalTarget.z += (rand() % 200 - 100) / 10.0f * currentTime;
+            _globalTarget.x += frandom01();
+            _globalTarget.z += frandom01();
             _globalTarget.y = 0.0f;
 			}
          break;
@@ -678,6 +782,38 @@ PolylineSegmentedPathwaySingleRadius* getTestPath(void)
          false);
    }
    return gTestPath;
+}
+void drawPathAndObstacles(void)
+{
+   typedef PolylineSegmentedPathwaySingleRadius::size_type size_type;
+
+   // draw a line along each segment of path
+   const PolylineSegmentedPathwaySingleRadius& path = *getTestPath();
+   for (size_type i = 1; i < path.pointCount(); ++i) {
+      drawLine(path.point(i), path.point(i - 1), gRed);
+   }
+
+   // draw obstacles
+   drawXZCircle(gObstacle1.radius, gObstacle1.center, gWhite, 40);
+   drawXZCircle(gObstacle2.radius, gObstacle2.center, gWhite, 40);
+   // ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
+   {
+      float w = gObstacle3.width * 0.5f;
+      Vec3 p = gObstacle3.space.position();
+      Vec3 s = gObstacle3.space.side();
+      drawLine(p + (s * w), p + (s * -w), gWhite);
+
+      Vec3 v1 = gObstacle3.space.globalizePosition(Vec3(w, w, 0));
+      Vec3 v2 = gObstacle3.space.globalizePosition(Vec3(-w, w, 0));
+      Vec3 v3 = gObstacle3.space.globalizePosition(Vec3(-w, -w, 0));
+      Vec3 v4 = gObstacle3.space.globalizePosition(Vec3(w, -w, 0));
+
+      drawLine(v1, v2, gWhite);
+      drawLine(v2, v3, gWhite);
+      drawLine(v3, v4, gWhite);
+      drawLine(v4, v1, gWhite);
+   }
+   // ------------------------------------ xxxcwr11-1-04 fixing steerToAvoid
 }
 // ---------------------------------------------------------------------------
 // instantiate the plugin (single global instance)
