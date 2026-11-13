@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/PolylineSegmentedPath.h"
+#include "path/PolylineSegmentedPath.h"
 
 // Include std::accumulate
 #include <numeric>
@@ -42,16 +42,16 @@
 #include "OpenSteer/Vec3.h"
 
 // Include OpenSteer::mapPointToPathway, OpenSteer::mapDistanceToPointOnPathCenterLine
-#include "Path/QueryPathAlike.h"
+#include "path/QueryPathAlike.h"
 
 // Include OpenSteer::PointToPathMapping, OpenSteer::PathDistanceToPointMapping, OpenSteer::PointToPathDistanceMapping
-#include "Path/QueryPathAlikeMappings.h"
+#include "path/QueryPathAlikeMappings.h"
 
 // Include OpenSteer::HasNoRadius
-#include "Path/QueryPathAlikeUtilities.h"
+#include "path/QueryPathAlikeUtilities.h"
 
 // Include OpenSteer::clamp, OpenSteer::shrinkToFit
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 
 

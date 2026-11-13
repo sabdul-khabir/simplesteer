@@ -43,7 +43,7 @@
 #include <sstream>
 #include "OpenSteer/SimpleSteer.h"
 #include "OpenSteerDemo.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "Annotation.h"
 
 namespace {

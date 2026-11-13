@@ -77,8 +77,8 @@
 #include "OpenSteer/Vec3.h"
 
 // To include OpenSteer::round.
-#include "Utils/Utilities.h"
-#include "Utils/Color.h"
+#include "utils/Utilities.h"
+#include "utils/Color.h"
 #include "OpenSteer/SimpleBasis.h"
 #include "OpenSteer/SimpleSteer.h"
 // ----------------------------------------------------------------------------
@@ -1104,10 +1104,80 @@ deferredDrawCircleOrDisk (const float radius,
 }
 
 
-void 
+void
 drawAllDeferredCirclesOrDisks (void)
 {
     DeferredCircle::drawAll ();
+}
+
+
+namespace {
+
+    // ----------------------------------------------------------------------------
+    // deferred draw text (at a 3d location)
+    //
+    // For use during simulation phase.  Text drawing needs the window size
+    // and a current GL draw context, neither of which is valid during the
+    // update phase (drawing text then used a 0x0 screen projection and
+    // raised GL_INVALID_VALUE), so labels are queued and drawn during redraw.
+
+
+    class DeferredText
+    {
+    public:
+
+        static void addToBuffer (const char* text,
+                                 const OpenSteer::Vec3& location,
+                                 const OpenSteer::Color& color)
+        {
+            DeferredText dt;
+            dt.text     = text ? text : "";
+            dt.location = location;
+            dt.color    = color;
+            texts.push_back (dt);
+        }
+
+        static void drawAll (float w, float h)
+        {
+            // draw all deferred text, then clear the list
+            for (size_t i = 0; i < texts.size(); i++)
+            {
+                const DeferredText& dt = texts[i];
+                if (!dt.text.empty())
+                    draw2dTextAt3dLocation (*dt.text.c_str(), dt.location, dt.color, w, h);
+            }
+            texts.clear ();
+        }
+
+    private:
+
+        std::string text;
+        OpenSteer::Vec3 location;
+        OpenSteer::Color color;
+
+        static std::vector<DeferredText> texts;
+    };
+
+
+    std::vector<DeferredText> DeferredText::texts;
+
+
+} // anonymous namespace
+
+
+void
+deferredDraw2dTextAt3dLocation (const char* text,
+                                const OpenSteer::Vec3& location,
+                                const OpenSteer::Color& color)
+{
+    DeferredText::addToBuffer (text, location, color);
+}
+
+
+void
+drawAllDeferredText (float w, float h)
+{
+    DeferredText::drawAll (w, h);
 }
 
 

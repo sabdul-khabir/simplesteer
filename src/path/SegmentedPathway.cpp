@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/SegmentedPathway.h"
+#include "path/SegmentedPathway.h"
 
 OpenSteer::SegmentedPathway::~SegmentedPathway()
 {

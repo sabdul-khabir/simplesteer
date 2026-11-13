@@ -43,7 +43,7 @@
 #include "OpenSteer/SimpleSteer.h"
 #include "OpenSteerDemo.h"
 #include "Draw.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "OpenSteer/UnusedParameter.h"
 #include "Annotation.h"
 

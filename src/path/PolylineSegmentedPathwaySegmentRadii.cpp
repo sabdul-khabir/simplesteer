@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/PolylineSegmentedPathwaySegmentRadii.h"
+#include "path/PolylineSegmentedPathwaySegmentRadii.h"
 
 
 // Include std::swap, std::copy, std::find_if
@@ -36,16 +36,16 @@
 
 
 // Include OpenSteer::mapPointToPathway, OpenSteer::mapDistanceToPointOnPathCenterLine
-#include "Path/QueryPathAlike.h"
+#include "path/QueryPathAlike.h"
 
 // Include OpenSteer::PointToPathMapping, OpenSteer::PathDistanceToPointMapping, OpenSteer::PointToPathDistanceMapping
-#include "Path/QueryPathAlikeMappings.h"
+#include "path/QueryPathAlikeMappings.h"
 
 // Include OpenSteer::HasSegmentRadii
-#include "Path/QueryPathAlikeUtilities.h"
+#include "path/QueryPathAlikeUtilities.h"
 
 // Include OpenSteer::shrinkToFit
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 // Include OpenSteer::size_t
 #include "OpenSteer/StandardTypes.h"

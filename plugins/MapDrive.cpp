@@ -55,23 +55,23 @@
 #include <cassert>
 #include "OpenSteerDemo.h"
 #include "OpenSteer/SimpleSteer.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "OpenSteer/UnusedParameter.h"
 
 // Include OpenSteer::PolylineSegmentedPathwaySegmentRadii
-#include "Path/PolylineSegmentedPathwaySegmentRadii.h"
+#include "path/PolylineSegmentedPathwaySegmentRadii.h"
 
 // Include OpenSteer::mapPointToPathway
-#include "Path/QueryPathAlike.h"
+#include "path/QueryPathAlike.h"
 
 // Include OpenSteer::DontExtractPathDistance, OpenSteer::HasSegmentRadii
-#include "Path/QueryPathAlikeUtilities.h"
+#include "path/QueryPathAlikeUtilities.h"
 
 // Include OpenSteer::nextSegment, OpenSteer::previousSegment
-#include "Path/SegmentedPathAlikeUtilities.h"
+#include "path/SegmentedPathAlikeUtilities.h"
 
 // Include OpenSteer::square, OpenSteer::clamp
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 // Include OpenSteer::size_t
 #include "OpenSteer/StandardTypes.h"

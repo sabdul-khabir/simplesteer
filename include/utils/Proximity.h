@@ -46,7 +46,7 @@
 #include <algorithm>
 #include <vector>
 #include "OpenSteer/Vec3.h"
-#include "Utils/lq.h"   // XXX temp?
+#include "utils/lq.h"   // XXX temp?
 
 
 namespace OpenSteer {

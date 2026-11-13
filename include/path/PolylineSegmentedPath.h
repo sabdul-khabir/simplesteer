@@ -38,10 +38,10 @@
 
 
 // Include OpenSteer::SegmentedPath
-#include "Path/SegmentedPath.h"
+#include "path/SegmentedPath.h"
 
 // Include OpenSteer::PointToPathAlikeBaseDataExtractionPolicy
-#include "Path/QueryPathAlikeBaseDataExtractionPolicies.h"
+#include "path/QueryPathAlikeBaseDataExtractionPolicies.h"
 
 // Include OpenSteer::Vec3
 #include "OpenSteer/Vec3.h"

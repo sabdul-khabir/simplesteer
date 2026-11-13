@@ -49,7 +49,7 @@
 #include "Draw.h"
 #endif // NOT_OPENSTEERDEMO
 #include "OpenSteer/Vec3.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "utils/SimpleAnnotate.h"
 // ----------------------------------------------------------------------------
     //extern bool enableAnnotation;

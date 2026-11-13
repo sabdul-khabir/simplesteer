@@ -39,8 +39,8 @@
 #include <sstream>
 #include "OpenSteer/SimpleSteer.h"
 #include "OpenSteerDemo.h"
-#include "Utils/Proximity.h"
-#include "Utils/Color.h"
+#include "utils/Proximity.h"
+#include "utils/Color.h"
 #include "OpenSteer/UnusedParameter.h"
 #include "Annotation.h"
 

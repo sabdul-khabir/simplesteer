@@ -51,8 +51,8 @@
 #include "Clock.h"
 #include "PlugIn.h"
 #include "Camera.h"
-#include "Utils/Utilities.h"
-#include "Utils/Color.h"
+#include "utils/Utilities.h"
+#include "utils/Color.h"
 #include "OpenSteer/SimpleSteer.h"
 
     class OpenSteerDemo

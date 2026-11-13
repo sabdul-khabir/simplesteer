@@ -46,7 +46,7 @@
 #define OPENSTEER_SIMPLEANNOTATE_H
 
 #include "OpenSteer/Vec3.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 
 // ----------------------------------------------------------------------------
     extern bool enableAnnotation;

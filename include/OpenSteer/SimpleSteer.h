@@ -28,9 +28,9 @@
 #define OPENSTEER_SIMPLESTEER_H
 
 
-#include "Path/Pathway.h" //steerToFollowPath, etc..
+#include "path/Pathway.h" //steerToFollowPath, etc..
 #include "OpenSteer/Obstacle.h"
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 #include "OpenSteer/SimpleBasis.h"
 #include "utils/FlowField.h"
 
@@ -160,19 +160,21 @@ namespace OpenSteer
       float curvature(void) const { return _curvature; }
 
       // get/reset smoothedCurvature, smoothedAcceleration and smoothedPosition
-      float smoothedCurvature(void) { return _smoothedCurvature; }
+      float smoothedCurvature(void) const { return _smoothedCurvature; }
       float resetSmoothedCurvature(float value = 0)
       {
-         _lastForward = Vec3::zero;
-         _lastPosition = Vec3::zero;
+         // seed "last" state from the current pose so the first curvature
+         // measurement after a reset is not computed against the origin
+         _lastForward = space.forward();
+         _lastPosition = space.position();
          return _smoothedCurvature = _curvature = value;
       }
-      Vec3 smoothedAcceleration(void) { return _smoothedAcceleration; }
+      Vec3 smoothedAcceleration(void) const { return _smoothedAcceleration; }
       Vec3 resetSmoothedAcceleration(const Vec3& value = Vec3::zero)
       {
          return _smoothedAcceleration = value;
       }
-      Vec3 smoothedPosition(void) { return _smoothedPosition; }
+      Vec3 smoothedPosition(void) const { return _smoothedPosition; }
       Vec3 resetSmoothedPosition(const Vec3& value = Vec3::zero)
       {
          return _smoothedPosition = value;
@@ -213,11 +215,13 @@ namespace OpenSteer
          serialNumber = serialNumberCounter++;
       }
 
+      // virtual: derived vehicles are owned/deleted through SimpleSteer*
+      virtual ~SimpleSteer() {}
+
       // reset state
       void reset(void)
       {
-         resetVehicle();
-         space.resetLocalSpace();
+         resetVehicle(); // also resets the local space
 
          // initial state of wander behavior
          WanderSide = 0;
@@ -226,15 +230,15 @@ namespace OpenSteer
          // default to non-gaudyPursuitAnnotation
          gaudyPursuitAnnotation = false;
 
-         timeSinceExploreTarget = 0.0f;
+         timeSinceExploreTarget = -1.0f; // < 0: no explore target picked yet
       }
 
       // -------------------------------------------------- steering behaviors
 
-      // Wander behavior
+      // Wander behavior (rate: how fast the wander direction random-walks)
       float WanderSide;
       float WanderUp;
-      Vec3 steerForWander(float dt);
+      Vec3 steerForWander(float dt, float rate = 12.0f);
 
       // Seek behavior
       Vec3 steerForSeek(const Vec3& target);
@@ -253,8 +257,9 @@ namespace OpenSteer
          SimpleAnnotate* annotate);
       Vec3 steerToStayOnPath(const float predictionTime, Pathway& path);
 
-      // Arrival behavior
-      Vec3 steerForArrival(const Vec3& target);
+      // Arrival behavior: like seek, but slows down inside slowingRadius.
+      // slowingRadius <= 0 means "use 3 * radius()".
+      Vec3 steerForArrival(const Vec3& target, float slowingRadius = 0.0f);
 
       // ------------------------------------------------------------------------
       // Obstacle Avoidance behavior
@@ -388,7 +393,9 @@ namespace OpenSteer
          const float maxPredictionTime);
 
 
-      // Wall Following behavior
+      // Wall Following behavior: when a wall is within minTimeToCollision,
+      // steer to travel parallel to it (along the wall's tangent) while
+      // being pushed away from it; otherwise keep going forward.
       Vec3 steerForWallFollowing(const float minTimeToCollision,
          const ObstacleGroup& walls,
          const float wallAvoidanceWeight, SimpleAnnotate* annotate);
@@ -396,7 +403,7 @@ namespace OpenSteer
 
       // Containment behavior
       Vec3 steerForContainment(const Vec3& center,
-         const float radius,
+         const float containerRadius,
          const float predictionTime);
 
 
@@ -404,9 +411,10 @@ namespace OpenSteer
       Vec3 steerToFollowFlowField(const FlowField& field);
 
 
-      // Explore behavior
+      // Explore behavior. exploreTarget is per-vehicle state owned by the
+      // caller; a new one is picked on the first call and every changeInterval.
       Vec3 steerForExplore(float dt, float changeInterval, float exploreRadius, Vec3& exploreTarget);
-      float timeSinceExploreTarget = 0;
+      float timeSinceExploreTarget = -1.0f;
 
       // Forage behavior
       Vec3 steerForForage(const std::vector<Vec3>& foodPositions, float dt);

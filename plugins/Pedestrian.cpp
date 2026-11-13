@@ -39,11 +39,11 @@
 
 #include <iomanip>
 #include <sstream>
-#include "Path/PolylineSegmentedPathwaySingleRadius.h"
+#include "path/PolylineSegmentedPathwaySingleRadius.h"
 #include "OpenSteer/SimpleSteer.h"
 #include "OpenSteerDemo.h"
-#include "Utils/Proximity.h"
-#include "Utils/Color.h"
+#include "utils/Proximity.h"
+#include "utils/Color.h"
 #include "Annotation.h"
 
 namespace {

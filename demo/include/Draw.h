@@ -53,7 +53,7 @@
 
 
 #include "OpenSteer/Vec3.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 //#include "OpenSteer/SimpleSteer.h"
 #include "OpenSteer/Obstacle.h"
 
@@ -331,6 +331,13 @@
 
     void drawAllDeferredLines (void);
     void drawAllDeferredCirclesOrDisks (void);
+
+    // deferred 2d text at a 3d location (text cannot be drawn during the
+    // simulation update phase); drawAllDeferredText takes the window size
+    void deferredDraw2dTextAt3dLocation (const char* text,
+                                         const OpenSteer::Vec3& location,
+                                         const OpenSteer::Color& color);
+    void drawAllDeferredText (float w, float h);
 
 
     // ------------------------------------------------------------------------

@@ -51,7 +51,7 @@
 #define OPENSTEER_VEC3_H
 
 
-#include "Utils/Utilities.h"  // for interpolate, etc.
+#include "utils/Utilities.h"  // for interpolate, etc.
 
 
 namespace OpenSteer {

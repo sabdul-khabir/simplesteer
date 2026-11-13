@@ -33,7 +33,7 @@
 #define OPENSTEER_SEGMENTEDPATH_H
 
 // Include OpenSteer::Path
-#include "Path/Path.h"
+#include "path/Path.h"
 
 // Include OpenSteer::size_t
 #include "OpenSteer/StandardTypes.h"

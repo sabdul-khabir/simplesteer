@@ -34,13 +34,13 @@
 #define OPENSTEER_POLYLINESEGMENTEDPATHWAYSINGLERADIUS_H
 
 // Include OpenSteer::SegmentedPathway
-#include "Path/SegmentedPathway.h"
+#include "path/SegmentedPathway.h"
 
 // Include OpenSteer::PolylineSegmentedPath
-#include "Path/PolylineSegmentedPath.h"
+#include "path/PolylineSegmentedPath.h"
 
 // Include OpenSteer::PointToPathAlikeBaseDataExtractionPolicy
-#include "Path/QueryPathAlikeBaseDataExtractionPolicies.h"
+#include "path/QueryPathAlikeBaseDataExtractionPolicies.h"
 
 // Include OpenSteer::Vec3
 #include "OpenSteer/Vec3.h"

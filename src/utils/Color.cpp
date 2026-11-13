@@ -27,7 +27,7 @@
 //
 // ----------------------------------------------------------------------------
 
-#include "Utils/Color.h"
+#include "utils/Color.h"
 
 // Include assert
 #include <cassert>

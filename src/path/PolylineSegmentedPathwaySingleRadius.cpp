@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/PolylineSegmentedPathwaySingleRadius.h"
+#include "path/PolylineSegmentedPathwaySingleRadius.h"
 
 
 // Include std::swap
@@ -33,13 +33,13 @@
 
 
 // Include OpenSteer::mapPointToPathway, OpenSteer::mapDistanceToPointOnPathCenterLine
-#include "Path/QueryPathAlike.h"
+#include "path/QueryPathAlike.h"
 
 // Include OpenSteer::PointToPathMapping, OpenSteer::PathDistanceToPointMapping, OpenSteer::PointToPathDistanceMapping
-#include "Path/QueryPathAlikeMappings.h"
+#include "path/QueryPathAlikeMappings.h"
 
 // Include OpenSteer::HasSingleRadius
-#include "Path/QueryPathAlikeUtilities.h"
+#include "path/QueryPathAlikeUtilities.h"
 
 // Include OPENSTEER_UNUSED_PARAMETER
 #include "OpenSteer/UnusedParameter.h"
