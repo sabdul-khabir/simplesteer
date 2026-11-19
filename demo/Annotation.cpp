@@ -270,8 +270,17 @@ void AnnotationMixin::annotateAvoidCloseNeighbor(const OpenSteer::SimpleSteer& m
    const OpenSteer::Color color = headOn ? red : green;
    const char* string = headOn ? "OUCH!" : "pardon me";
    const OpenSteer::Vec3 location = me.space.position() + OpenSteer::Vec3(0, 0.5f, 0);
+   // This is called from steering code during the simulation update, when
+   // drawing directly is invalid (and screenWidth/Height are usually still
+   // 0, which gave GL_INVALID_VALUE), so queue the label unless we are
+   // already in the draw phase.
    if (annotationIsOn())
-      draw2dTextAt3dLocation(*string, location, color, screenWidth, screenHeight);
+   {
+      if (drawPhaseActive && screenWidth > 0 && screenHeight > 0)
+         draw2dTextAt3dLocation(*string, location, color, screenWidth, screenHeight);
+      else
+         deferredDraw2dTextAt3dLocation(string, location, color);
+   }
 }
 
 // called when steerToAvoidNeighbors decides steering is required

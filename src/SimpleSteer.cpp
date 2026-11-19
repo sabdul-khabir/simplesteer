@@ -2,15 +2,27 @@
 #include "utils/SimpleAnnotate.h"
 #include "OpenSteer/Vec3Utilities.h"
 
+#include <algorithm> // std::min, std::max
+
 namespace OpenSteer {
 
    int SimpleSteer::serialNumberCounter = 0;
 
+   namespace {
+      // Annotation is optional: a null annotate pointer routes to a shared
+      // no-op annotator (SimpleAnnotate's methods all default to doing nothing).
+      SimpleAnnotate& annotator(SimpleAnnotate* annotate)
+      {
+         static SimpleAnnotate noop;
+         return annotate ? *annotate : noop;
+      }
+   }
+
    // ----------------------------------------------------------------------------
-   Vec3 SimpleSteer::steerForWander(float dt)
+   Vec3 SimpleSteer::steerForWander(float dt, float rate)
    {
       // random walk WanderSide and WanderUp between -1 and +1
-      const float speed = 12.0f * dt; // maybe this (12) should be an argument?
+      const float speed = rate * dt;
       WanderSide = scalarRandomWalk(WanderSide, speed, -1, +1);
       WanderUp = scalarRandomWalk(WanderUp, speed, -1, +1);
 
@@ -57,18 +69,18 @@ namespace OpenSteer {
 
    // ----------------------------------------------------------------------------
    // Arrival behavior
-   Vec3 SimpleSteer::steerForArrival(const Vec3& target)
+   Vec3 SimpleSteer::steerForArrival(const Vec3& target, float slowingRadius)
    {
       const Vec3 offset = target - space.position();
       const float distance = offset.length();
 
-      // XXX perhaps this should be a parameter
-      const float slowingRadius = radius() * 3;
+      if (slowingRadius <= 0) slowingRadius = radius() * 3;
 
       if (distance > 0)
       {
-         const float rampedSpeed = maxSpeed() * (distance / slowingRadius);
-         const float clippedSpeed = (rampedSpeed > maxSpeed()) ? maxSpeed() : rampedSpeed;
+         const float clippedSpeed = (slowingRadius > 0)
+            ? std::min(maxSpeed(), maxSpeed() * (distance / slowingRadius))
+            : maxSpeed();
          Vec3 desiredVelocity = (offset / distance) * clippedSpeed;
          return desiredVelocity - velocity();
       }
@@ -154,7 +166,7 @@ namespace OpenSteer {
          float const targetPathDistance = nowPathDistance + pathDistanceOffset;
          Vec3 const target = path.mapPathDistanceToPoint(targetPathDistance);
 
-         annotate->annotatePathFollowing(*this, futurePosition, onPath, target, outside, false);
+         annotator(annotate).annotatePathFollowing(*this, futurePosition, onPath, target, outside, false);
 
          // return steering to seek target on path
          return steerForSeek(target);
@@ -185,11 +197,11 @@ namespace OpenSteer {
    Vec3 SimpleSteer::steerToAvoidObstacle(const float minTimeToCollision,
          const Obstacle& obstacle, SimpleAnnotate* annotate)
    {
-      const Vec3 avoidance = obstacle.steerToAvoid(const_cast<SimpleSteer&>(*this), minTimeToCollision);
+      const Vec3 avoidance = obstacle.steerToAvoid(*this, minTimeToCollision);
 
       // XXX more annotation modularity problems (assumes spherical obstacle)
       if (avoidance != Vec3::zero)
-         annotate->annotateAvoidObstacle(*this, minTimeToCollision * speed());
+         annotator(annotate).annotateAvoidObstacle(*this, minTimeToCollision * speed());
 
       return avoidance;
    }
@@ -199,13 +211,13 @@ namespace OpenSteer {
    Vec3 SimpleSteer::steerToAvoidObstacles(const float minTimeToCollision,
          const ObstacleGroup& obstacles, SimpleAnnotate* annotate)
    {
-      const Vec3 avoidance = Obstacle::steerToAvoidObstacles(const_cast<SimpleSteer&>(*this),
+      const Vec3 avoidance = Obstacle::steerToAvoidObstacles(*this,
          minTimeToCollision,
          obstacles);
 
       // XXX more annotation modularity problems (assumes spherical obstacle)
       if (avoidance != Vec3::zero)
-         annotate->annotateAvoidObstacle(*this, minTimeToCollision * speed());
+         annotator(annotate).annotateAvoidObstacle(*this, minTimeToCollision * speed());
 
       return avoidance;
    }
@@ -306,7 +318,7 @@ namespace OpenSteer {
             }
          }
 
-         annotate->annotateAvoidNeighbor(*this, *threat,
+         annotator(annotate).annotateAvoidNeighbor(*this, *threat,
             steer,
             xxxOurPositionAtNearestApproach,
             xxxThreatPositionAtNearestApproach);
@@ -394,7 +406,7 @@ namespace OpenSteer {
 
             if (currentDistance < minCenterToCenter)
             {
-               annotate->annotateAvoidCloseNeighbor(*this, other, minSeparationDistance);
+               annotator(annotate).annotateAvoidCloseNeighbor(*this, other, minSeparationDistance);
                return (-offset).perpendicularComponent(space.forward());
             }
          }
@@ -565,6 +577,10 @@ namespace OpenSteer {
       // offset from this to quarry, that distance, unit vector toward quarry
       const Vec3 offset = quarry.space.position() - space.position();
       const float distance = offset.length();
+
+      // already on top of the quarry: no meaningful direction to pursue
+      if (distance <= 0) return Vec3::zero;
+
       const Vec3 unitOffset = offset / distance;
 
       // how parallel are the paths of "this" and the quarry
@@ -575,7 +591,10 @@ namespace OpenSteer {
       // (1 means dead ahead, 0 is directly to the side, -1 is straight back)
       const float forwardness = space.forward().dot(unitOffset);
 
-      const float directTravelTime = distance / speed();
+      // when stopped, estimate travel time at max speed instead of dividing
+      // by zero (which made the prediction time infinite -> NaN steering)
+      const float travelSpeed = (speed() > 0) ? speed() : maxSpeed();
+      const float directTravelTime = (travelSpeed > 0) ? (distance / travelSpeed) : 0.0f;
       const int f = intervalComparison(forwardness, -0.707f, 0.707f);
       const int p = intervalComparison(parallelness, -0.707f, 0.707f);
 
@@ -650,7 +669,7 @@ namespace OpenSteer {
       const Vec3 target = quarry.predictFuturePosition(etl);
 
       // annotation
-      annotate->annotationLine(space.position(),
+      annotator(annotate).annotationLine(space.position(),
          target,
          (gaudyPursuitAnnotation ? color : gGray40));
 
@@ -681,19 +700,21 @@ namespace OpenSteer {
       const Vec3 offsetToPoint = worldOffsetPoint - space.position();
       const float distance = offsetToPoint.length();
 
-      if (distance > 0)
+      // Estimate the travel time at our top speed, not our current speed.
+      // Using current speed created a false equilibrium: a follower moving
+      // at the quarry's speed while d units AHEAD of its slot predicted the
+      // slot to be exactly where it already was (slot + v * d/v), so it never
+      // dropped back into formation.  With maxSpeed (> quarry speed) the
+      // prediction always lies between the slot and us, so we converge.
+      const float topSpeed = maxSpeed();
+      if (distance > 0 && topSpeed > 0)
       {
-         const float mySpeed = speed();
-         if (mySpeed > 0)
-         {
-            float time = distance / mySpeed;
-            if (time > maxPredictionTime) time = maxPredictionTime;
-            const Vec3 futureWorldOffsetPoint = worldOffsetPoint + (quarry.velocity() * time);
-            return steerForArrival(futureWorldOffsetPoint);
-         }
+         const float time = std::min(distance / topSpeed, maxPredictionTime);
+         const Vec3 futureWorldOffsetPoint = worldOffsetPoint + (quarry.velocity() * time);
+         return steerForArrival(futureWorldOffsetPoint);
       }
 
-      // if distance or speed is zero, just arrive at current offset point
+      // if distance or max speed is zero, just arrive at current offset point
       return steerForArrival(worldOffsetPoint);
    }
 
@@ -727,14 +748,22 @@ namespace OpenSteer {
          const ObstacleGroup& walls,
          const float wallAvoidanceWeight, SimpleAnnotate* annotate)
    {
-      // steering to go forward
-      const Vec3 forwardForce = space.forward();
-
-      // steering to avoid walls
+      // steering to avoid walls (purely lateral, points away from the wall)
       const Vec3 avoidanceForce = steerToAvoidObstacles(minTimeToCollision, walls, annotate);
 
-      // combine them
-      return forwardForce + (avoidanceForce * wallAvoidanceWeight);
+      // no wall nearby: keep going forward at full speed
+      if (avoidanceForce == Vec3::zero)
+         return steerForTargetSpeed(maxSpeed());
+
+      // a wall is near: the direction to travel parallel to it is our heading
+      // with the "toward/away from wall" component removed
+      const Vec3 awayFromWall = avoidanceForce.normalize();
+      Vec3 alongWall = space.forward().perpendicularComponent(awayFromWall).normalize();
+      if (alongWall == Vec3::zero) alongWall = space.side(); // heading straight at the wall
+
+      // seek a velocity along the wall, while being pushed away from it
+      const Vec3 followForce = (alongWall * maxSpeed()) - velocity();
+      return followForce + (avoidanceForce * wallAvoidanceWeight);
    }
 
 
@@ -743,13 +772,13 @@ namespace OpenSteer {
    //
    // Steers to keep the vehicle inside a spherical container.
    Vec3 SimpleSteer::steerForContainment(const Vec3& center,
-         const float radius,
+         const float containerRadius,
          const float predictionTime)
    {
       const Vec3 futurePosition = predictFuturePosition(predictionTime);
       const float futureDistance = Vec3::distance(futurePosition, center);
 
-      if (futureDistance > radius)
+      if (futureDistance > containerRadius)
       {
          // future position is outside the sphere, seek center
          return steerForSeek(center);
@@ -780,11 +809,14 @@ namespace OpenSteer {
    // arrive at.
    Vec3 SimpleSteer::steerForExplore(float dt, float changeInterval, float exploreRadius, Vec3& exploreTarget)
    {
+      // pick a fresh target on the first call (timer < 0 means "no target
+      // picked yet", see reset()) and then every changeInterval seconds
+      const bool firstCall = (timeSinceExploreTarget < 0);
       timeSinceExploreTarget += dt;
-      if (timeSinceExploreTarget > changeInterval)
+      if (firstCall || timeSinceExploreTarget > changeInterval)
       {
-         const float r = exploreRadius * sqrt(frandom01());
-         const float angle = frandom01() * 2.0 * OPENSTEER_M_PI;
+         const float r = exploreRadius * sqrtf(frandom01());
+         const float angle = frandom01() * 2.0f * float(OPENSTEER_M_PI);
          const Vec3 offset(r * cos(angle), 0, r * sin(angle));
          exploreTarget = space.position() + offset;
          timeSinceExploreTarget = 0;
@@ -864,19 +896,27 @@ namespace OpenSteer {
       float outside;
       const Vec3 onPath = path.mapPointToPath(futurePosition, tangent, outside);
 
-      // steering to move along the path
-      const Vec3 alongPathForce = tangent;
+      // steering to move along the path at full speed
+      const Vec3 alongPathForce = (tangent * maxSpeed()) - velocity();
 
       // steering to maintain shadow distance
-      Vec3 correctionForce = Vec3::zero;
-      const Vec3 offsetFromSpine = futurePosition - onPath;
-      const float currentDistanceFromSpine = offsetFromSpine.length();
+      Vec3 offsetFromSpine = futurePosition - onPath;
+      float currentDistanceFromSpine = offsetFromSpine.length();
 
-      if (currentDistanceFromSpine > 0)
+      // exactly on the spine: there is no "outward" direction yet, so pick
+      // our side (perpendicular to the path) to be pushed out toward
+      if (currentDistanceFromSpine <= 0)
       {
-         const float distanceError = currentDistanceFromSpine - shadowDistance;
-         correctionForce = (offsetFromSpine / -currentDistanceFromSpine) * distanceError;
+         offsetFromSpine = space.side().perpendicularComponent(tangent);
+         currentDistanceFromSpine = 0;
+         if (offsetFromSpine == Vec3::zero) offsetFromSpine = space.up();
       }
+
+      const Vec3 outward = offsetFromSpine.normalize();
+      const float distanceError = currentDistanceFromSpine - shadowDistance;
+
+      // positive error (too far out) pulls in, negative pushes out
+      const Vec3 correctionForce = outward * (-distanceError * maxSpeed() / std::max(shadowDistance, 1.0f));
 
       // combine them and return
       return alongPathForce + correctionForce;
@@ -892,8 +932,8 @@ namespace OpenSteer {
       // steering for arrival
       const Vec3 arrivalForce = steerForArrival(target.space.position());
 
-      // steering for alignment
-      const Vec3 alignmentForce = target.space.forward() - space.forward();
+      // steering for alignment, scaled to the same units (velocity) as arrival
+      const Vec3 alignmentForce = (target.space.forward() - space.forward()) * maxSpeed();
 
       // combine them
       return arrivalForce + alignmentForce;
@@ -959,10 +999,10 @@ namespace OpenSteer {
       const Vec3 offset = menace.space.position() - space.position();
       const float distance = offset.length();
 
-      const float roughTime = distance / menace.speed();
-      const float predictionTime = ((roughTime > maxPredictionTime) ?
-         maxPredictionTime :
-         roughTime);
+      // guard 0/0 (overlapping, stopped menace) which produced NaN
+      const float menaceSpeed = menace.speed();
+      const float roughTime = (menaceSpeed > 0) ? (distance / menaceSpeed) : 0.0f;
+      const float predictionTime = std::min(roughTime, maxPredictionTime);
 
       const Vec3 target = menace.predictFuturePosition(predictionTime);
 
@@ -1008,7 +1048,7 @@ namespace OpenSteer {
          // const float cosine = interpolate (pow (range, 20), 1.0f, -1.0f);
          // const float cosine = interpolate (pow (range, 100), 1.0f, -1.0f);
          // const float cosine = interpolate (pow (range, 50), 1.0f, -1.0f);
-         const float cosine = OpenSteer::interpolate(pow(range, 20), 1.0f, -1.0f);
+         const float cosine = OpenSteer::interpolate(powf(range, 20.0f), 1.0f, -1.0f);
          return limitMaxDeviationAngle(force, cosine, space.forward());
       }
    }
@@ -1088,9 +1128,9 @@ namespace OpenSteer {
       measurePathCurvature(elapsedTime);
 
       // running average of recent positions
-      //blendIntoAccumulator(elapsedTime * 0.06f, // QQQ
-      //   position(),
-      //   _smoothedPosition);
+      blendIntoAccumulator(elapsedTime * 0.06f, // QQQ
+         space.position(),
+         _smoothedPosition);
    }
 
 
@@ -1137,10 +1177,11 @@ namespace OpenSteer {
       blendIntoAccumulator(smoothRate, bankUp, tempUp);
       space.setUp(tempUp.normalize());
 
-      annotate->annotationLine (space.position(), space.position() + (globalUp * 4), gWhite);  // XXX
-      annotate->annotationLine (space.position(), space.position() + (bankUp   * 4), gOrange); // XXX
-      annotate->annotationLine (space.position(), space.position() + (accelUp  * 4), gRed);    // XXX
-      annotate->annotationLine (space.position(), space.position() + (space.up ()    * 1), gYellow); // XXX
+      SimpleAnnotate& a = annotator(annotate);
+      a.annotationLine (space.position(), space.position() + (globalUp * 4), gWhite);  // XXX
+      a.annotationLine (space.position(), space.position() + (bankUp   * 4), gOrange); // XXX
+      a.annotationLine (space.position(), space.position() + (accelUp  * 4), gRed);    // XXX
+      a.annotationLine (space.position(), space.position() + (space.up ()    * 1), gYellow); // XXX
 
           // adjust orthonormal basis vectors to be aligned with new velocity
       if (speed() > 0) space.regenerateOrthonormalBasisUF(newVelocity / speed());
@@ -1156,13 +1197,20 @@ namespace OpenSteer {
       if (elapsedTime > 0)
       {
          const Vec3 dP = _lastPosition - space.position();
-         const Vec3 dF = (_lastForward - space.forward()) / dP.length();
-         const Vec3 lateral = dF.perpendicularComponent(space.forward());
-         const float sign = (lateral.dot(space.side()) < 0) ? 1.0f : -1.0f;
-         _curvature = lateral.length() * sign;
-        // OpenSteer::blendIntoAccumulator(elapsedTime * 4.0f,
-        //    _curvature,
-        //    _smoothedCurvature);
+         const float distanceMoved = dP.length();
+
+         // curvature is change-in-heading per distance travelled: undefined
+         // (divide by zero) when we did not move, so keep the last value
+         if (distanceMoved > 0)
+         {
+            const Vec3 dF = (_lastForward - space.forward()) / distanceMoved;
+            const Vec3 lateral = dF.perpendicularComponent(space.forward());
+            const float sign = (lateral.dot(space.side()) < 0) ? 1.0f : -1.0f;
+            _curvature = lateral.length() * sign;
+            blendIntoAccumulator(elapsedTime * 4.0f,
+               _curvature,
+               _smoothedCurvature);
+         }
          _lastForward = space.forward();
          _lastPosition = space.position();
       }

@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/Pathway.h"
+#include "path/Pathway.h"
 
 OpenSteer::Pathway::~Pathway()
 {

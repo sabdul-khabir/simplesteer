@@ -44,7 +44,7 @@
 #include "glutInitialize.h"
 #include "glutCallbacks.h"
 #include "Annotation.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "OpenSteer/Vec3.h"
 
 #include <algorithm>

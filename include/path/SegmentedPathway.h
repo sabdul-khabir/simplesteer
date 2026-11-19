@@ -34,7 +34,7 @@
 
 
 // Include OpenSteer::Pathway
-#include "Path/Pathway.h"
+#include "path/Pathway.h"
 
 // Include OpenSteer::size_t
 #include "OpenSteer/StandardTypes.h"

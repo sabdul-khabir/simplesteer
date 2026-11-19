@@ -25,7 +25,7 @@
  *
  * @author Bjoern Knafla <bknafla@uni-kassel.de>
  */
-#include "Path/Path.h"
+#include "path/Path.h"
 
 OpenSteer::Path::~Path()
 {

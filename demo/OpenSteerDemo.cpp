@@ -43,7 +43,7 @@
 
 #include "OpenSteerDemo.h"
 #include "Annotation.h"
-#include "Utils/Color.h"
+#include "utils/Color.h"
 #include "OpenSteer/Vec3.h"
 #include "OpenSteer/SimpleSteer.h"
 
@@ -324,6 +324,7 @@ OpenSteerDemo::redrawSelectedPlugIn (const float currentTime,
     // draw any annotation queued up during selected PlugIn's Update method
     drawAllDeferredLines ();
     drawAllDeferredCirclesOrDisks ();
+    drawAllDeferredText (drawGetWindowWidth(), drawGetWindowHeight());
 
     // return to previous phase
     popPhase ();

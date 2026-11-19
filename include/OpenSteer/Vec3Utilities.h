@@ -44,7 +44,7 @@
 #include "OpenSteer/StandardTypes.h"
 
 // Include OpenSteer::equalsRelative
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 
 

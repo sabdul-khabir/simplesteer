@@ -66,7 +66,7 @@
 #include <stdlib.h>
 #include <float.h>
 #include <limits.h> /* for INT_MAX */
-#include "Utils/lq.h"
+#include "utils/lq.h"
 
 /* for debugging and graphical annotation (normally unused) */
 #ifdef BOIDS_LQ_DEBUG

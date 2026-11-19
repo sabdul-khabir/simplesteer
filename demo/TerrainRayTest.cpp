@@ -30,7 +30,7 @@
 
 
 // To include OpenSteer::maxXXX instead of using __max
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 
 using namespace std;

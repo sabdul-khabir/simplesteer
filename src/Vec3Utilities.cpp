@@ -32,7 +32,7 @@
 #include <cassert>
 
 // Include OpenSteer::clamp
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 /**
  * @todo Is this useful?

@@ -46,10 +46,10 @@
 #include "OpenSteer/Vec3Utilities.h"
 
 // Include OpenSteer::clamp, OpenSteer::modulo
-#include "Utils/Utilities.h"
+#include "utils/Utilities.h"
 
 // Include OpenSteer::PointToPathAlikeBaseDataExtractionPolicy, OpenSteer::DistanceToPathAlikeBaseDataExtractionPolicy
-#include "Path/QueryPathAlikeBaseDataExtractionPolicies.h"
+#include "path/QueryPathAlikeBaseDataExtractionPolicies.h"
 
 #ifdef _MSC_VER
 #undef min
