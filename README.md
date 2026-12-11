@@ -1,11 +1,11 @@
 
-# OpenSteer
+# Simple~~Open~~Steer
 
 Steering Behaviors for Autonomous Characters 
 
 ## Description
 
-OpenSteer is a C++ library to help build steering behaviors for autonomous characters in games and animation. OpenSteer provides an app which displays predefined demos of steering behaviors. You can prototype, visualize and debug your own as a plug-in.
+Simple~~Open~~Steer is a C++ library to help build steering behaviors for autonomous characters in games and animation. Simple~~Open~~Steer provides an app which displays predefined demos of steering behaviors. You can prototype, visualize and debug your own as a plug-in.
 
 ## This Fork
 
@@ -14,9 +14,9 @@ I changed the name to SimpleSteer with the removal of the mixin pattern.
 
 ## Changes From r190
 
-The purpose of this fork was to completely separate the OpenSteer library from the demo program. The 'src' directory now only contains library source files and the 'demo' folder only contains source for the demo program.
+The purpose of this fork was to completely separate the OpenSteer library from the demo program. The 'src' directory now only contains library source files and the 'demo' folder only contains source for the demo program. The other big change was the removal of the 'mixin' pattern.
 
-## Other Changes
+## Major Changes
 
 - Adds an on-screen command key list for the demo program.
 - Removes the demo program source code from the library's namespace.
